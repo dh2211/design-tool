@@ -4,3 +4,8 @@ __pycache__/
 venv/
 ket-qua-tach-nen/
 *.onnx
+ket-qua-phong-to/
+# mô hình tải về khi cần (không đưa vào repo)
+models/realesrgan-x4plus.*
+models/realesrgan-x4plus-anime.*
+models/*.part

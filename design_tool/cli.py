@@ -4,6 +4,7 @@ Ví dụ:
   python tach_nen.py anh/ -o ket-qua/                 # tự nhận sticker hay không
   python tach_nen.py anh/ -o ket-qua/ --mode cutout   # bỏ viền sticker, chỉ lấy design
   python tach_nen.py a.png -o out/ --mode sticker --border 20
+  python tach_nen.py anh/ -o ket-qua/ --upscale       # tách nền rồi phóng lên file in 3000x4000
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from PIL import Image
 from . import __version__
 from .bgremove import Options, process
 from .imageio import SUPPORTED, preview, read_rgba, write_png
+from .cli_upscale import add_upscale_args, describe_device, upscale_options
+from .upscale import upscale_rgba
 
 
 def _color(s: str) -> tuple:
@@ -50,6 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dpi", type=int, default=300)
     p.add_argument("--preview", action="store_true", help="ghi thêm ảnh xem nhanh trên nền đen/đỏ/trắng")
     p.add_argument("--recursive", action="store_true", help="quét cả thư mục con")
+    p.add_argument("--upscale", action="store_true",
+                   help="sau khi tách nền, phóng lên file in (khổ --size, mặc định 3000x4000), "
+                        "ghi vào thư mục con file-in-RỘNGxCAO")
+    add_upscale_args(p, prefix="upscale-")
     p.add_argument("--version", action="version", version=__version__)
     return p
 
@@ -97,6 +104,12 @@ def main(argv: list[str] | None = None) -> int:
             masker = AIMasker(args.model)
         return masker(rgb)
 
+    up_opt = upscale_options(args) if args.upscale else None
+    if up_opt is not None:
+        W, H = up_opt.size
+        print_dir = out_dir / (f"file-in-{W}x{H}" if up_opt.canvas else "design-phong-to")
+        print(f"Tách nền + phóng lên file in {W}x{H}, mô hình {up_opt.model}, "
+              f"chạy bằng {describe_device(up_opt)}", flush=True)
     reports = []
     failed = 0
     t_all = time.time()
@@ -113,7 +126,19 @@ def main(argv: list[str] | None = None) -> int:
             r = {"file": str(f), "output": str(target), **res.report}
             st = r.get("sticker", {})
             kind = f"sticker viền {st.get('output_border_px', 0):g}px" if r["mode"] == "sticker" else "cắt rời"
-            print(f"[{i}/{len(files)}] {f.name}: {kind}, {r['seconds']}s")
+            print(f"[{i}/{len(files)}] {f.name}: {kind}, {r['seconds']}s", flush=True)
+            if up_opt is not None:
+                up = upscale_rgba(res.rgba, up_opt)
+                print_target = print_dir / (f.stem + ".png")
+                write_png(print_target, up.rgba, args.dpi)
+                if args.preview:
+                    Image.fromarray(preview(up.rgba)).save(print_dir / (f.stem + "_xem-truoc.jpg"), quality=88)
+                r["upscale"] = {"output": str(print_target), **up.report}
+                ds = up.report["design_size"]
+                print(f"  -> file in {print_target.name}: design {ds[0]}x{ds[1]}, {up.report['seconds']}s",
+                      flush=True)
+                if "warning" in up.report:
+                    print(f"  CHÚ Ý: {up.report['warning']}", flush=True)
         except Exception as e:  # một file lỗi không làm dừng cả lô
             failed += 1
             r = {"file": str(f), "error": str(e)}

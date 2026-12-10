@@ -1,1 +1,3 @@
 *.bat -text
+*.bin binary
+*.param -text
