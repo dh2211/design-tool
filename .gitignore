@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+ket-qua-tach-nen/
+*.onnx
